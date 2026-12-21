@@ -1,0 +1,10 @@
+# 本机设置（位置 / 大小 / 透明度等），不入库
+/settings.json
+/settings.json.tmp
+*.tmp
+
+# 构建产物（与 Qt 版本 ABI 绑定，需要本地 ./build.sh 生成）
+/host.moc
+/pie-menu-host
+/pie-menu-host.new
+/build/
