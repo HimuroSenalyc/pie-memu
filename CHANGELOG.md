@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.1 — 2026-12-21
+
+- 菜单左上角 `PIE MENU` 品牌小牌可点击：悬停高亮，点击收起饼菜单并调起 KDE Plasma 应用启动菜单
+  （`org.kde.PlasmaShell.activateLauncherMenu`，依次尝试 `qdbus6` / `qdbus` / `busctl` / `dbus-send`）
+
 ## v1.0.0 — 2026-12-21
 
 首个正式版。

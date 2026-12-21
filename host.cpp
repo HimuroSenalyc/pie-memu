@@ -1,4 +1,4 @@
-// pie-menu-host — PieMenu 极简 Qt Quick 宿主（v1.0.0）
+// pie-menu-host — PieMenu 极简 Qt Quick 宿主（v1.0.1）
 //
 // 根对象是 Item（含三个动态创建的子 Window），QQmlApplicationEngine 不会额外创建
 // 宿主窗口，因此不会出现多余的 "QML Runtime" 窗口；启动也比 qml 运行时工具更快、更省内存。
@@ -20,7 +20,7 @@
 #include <QStandardPaths>
 #include <cstdio>
 
-static const char kAppVersion[] = "1.0.0";
+static const char kAppVersion[] = "1.0.1";
 
 // 暴露给 QML 的宿主能力：
 // 1. pos()：合成器上报的全局指针坐标（逻辑像素）。拖动不能用 mapToGlobal。

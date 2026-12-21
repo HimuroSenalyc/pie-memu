@@ -1,4 +1,4 @@
-// PieMenu v1.0.0 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 亮黄）
+// PieMenu v1.0.1 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 亮黄）
 // 结构：单个 QML 进程（宿主 pie-menu-host），三层 layer-shell 窗口
 //   ballWin     : 全屏透明层，只有悬浮球本体矩形接收输入（宿主 setMask → wl_surface input_region）
 //   menuWin     : 640×640 overlay 弹层（无遮罩、不全屏），从球心原地绽放饼菜单
@@ -13,7 +13,7 @@ import org.kde.layershell 1.0 as LayerShell
 Item {
     id: root
 
-    readonly property string appVersion: "1.0.0"
+    readonly property string appVersion: "1.0.1"
 
     // ---- Endfield 字体（子集 TTF：拉丁 / 数字；中文走 Noto Sans CJK SC）----
     FontLoader { id: fReg;  source: "fonts/HarmonyOS_Sans_Regular.ttf" }
@@ -42,6 +42,11 @@ Item {
         { label: "设置", en: "SYSTEM",   glyph: "settings", cmd: "systemsettings" },
         { label: "截屏", en: "CAPTURE",  glyph: "capture",  cmd: "spectacle" }
     ]
+
+    // 点击菜单左上角品牌小牌 → 打开桌面应用启动菜单（KDE Plasma 的 Kickoff / Dashboard）
+    // 走 org.kde.PlasmaShell.activateLauncherMenu；按可用工具依次尝试，找不到就静默跳过
+    readonly property string launcherCmd: "qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu 2>/dev/null || qdbus org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu 2>/dev/null || busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell activateLauncherMenu 2>/dev/null || dbus-send --session --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu"
+    property bool brandHover: false
 
     // ---- 几何（逻辑像素；2.8K@1.5x → 1920x1280 逻辑分辨率）----
     readonly property real innerR: 112
@@ -434,6 +439,13 @@ Item {
         if (d < innerR || d > outerR) return -1
         var a = (Math.atan2(dy, dx) * 180 / Math.PI + 90 + 360) % 360
         return Math.floor(a / (360 / items.length)) % items.length
+    }
+
+    // 点击品牌小牌：收起饼菜单，经 PIE_EXEC 管道打开应用启动菜单
+    function openLauncher() {
+        if (closing || fired >= 0) return
+        console.log("PIE_EXEC:" + launcherCmd)
+        closeMenu()
     }
 
     function activate(idx) {
@@ -910,16 +922,20 @@ Item {
             }
 
             // 5. 紧凑品牌标签（640 弹层四角空间小，只留一枚纸白小牌）
+            //    点击 → 打开应用启动菜单（命中判定在 menuMouse 里，避免盖住并触发 hover 退出）
             Rectangle {
+                id: brandRect
                 x: 10
                 y: 10
                 width: 122
                 height: 30
                 radius: 2
                 color: "#f2fefdfc"
-                border.width: 1
-                border.color: "#55313131"
+                border.width: root.brandHover ? 1.5 : 1
+                border.color: root.brandHover ? root.cAccent : "#55313131"
                 opacity: Math.max(0, Math.min(1, (root.openT - 0.55) / 0.35))
+                Behavior on border.width { NumberAnimation { duration: 90 } }
+                Behavior on border.color { ColorAnimation { duration: 90 } }
 
                 Row {
                     anchors.centerIn: parent
@@ -959,24 +975,35 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: root.brandHover ? Qt.PointingHandCursor : Qt.ArrowCursor
 
                 // 始终跟踪指针位置，保证 containsMouse 准确
                 onEntered: leaveTimer.stop()
                 // 指针移出立即计时收起（不要等 openT 阈值：开菜单动画期间移出也要能收）
                 onExited: {
+                    root.brandHover = false
                     if (!root.closing && root.fired < 0)
                         leaveTimer.restart()
                 }
 
                 onPositionChanged: function (mouse) {
                     if (root.openT < 0.5 || root.fired >= 0 || root.closing) return
-                    var idx = root.cellAt(mouse.x, mouse.y)
+                    var inBrand = mouse.x >= brandRect.x && mouse.x <= brandRect.x + brandRect.width
+                               && mouse.y >= brandRect.y && mouse.y <= brandRect.y + brandRect.height
+                    root.brandHover = inBrand
+                    var idx = inBrand ? -1 : root.cellAt(mouse.x, mouse.y)
                     if (idx !== root.hovered) root.hovered = idx
                 }
 
                 onClicked: function (mouse) {
                     if (root.openT < 0.9 || root.fired >= 0 || root.closing) return
                     if (mouse.button === Qt.RightButton) { root.closeMenu(); return }
+                    // 左上角品牌小牌 → 打开应用启动菜单
+                    if (mouse.x >= brandRect.x && mouse.x <= brandRect.x + brandRect.width
+                        && mouse.y >= brandRect.y && mouse.y <= brandRect.y + brandRect.height) {
+                        root.openLauncher()
+                        return
+                    }
                     var dx = mouse.x - menuRoot.width / 2
                     var dy = mouse.y - menuRoot.height / 2
                     var d = Math.sqrt(dx * dx + dy * dy)

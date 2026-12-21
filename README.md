@@ -7,12 +7,13 @@
 ![hover](preview-hover.png)
 ![fire](preview-fire.png)
 
-> 当前版本：**v1.0.0**（见 [CHANGELOG.md](CHANGELOG.md)）
+> 当前版本：**v1.0.1**（见 [CHANGELOG.md](CHANGELOG.md)）
 
 ## 特性
 
 - **常驻悬浮球**：置顶但不抢焦点，`exclusionZone = 0`，只占球本体那一小块输入区域，其他窗口照常点击
 - **原地绽放饼菜单**：左键点球，从球心缩放展开 640×640 饼菜单（无全屏遮罩、无多余窗口）
+- **左上角品牌牌可点**：点击菜单左上角的 `PIE MENU` 小牌 → 收起菜单并打开桌面应用启动菜单（KDE Plasma Kickoff / Dashboard，走 `org.kde.PlasmaShell.activateLauncherMenu`）
 - **右键设置面板**：球体大小（小 / 标准 / 大）、不透明度、单击 / 双击展开、贴边吸附、记住位置、开机自启、恢复默认、退出常驻
 - **自由拖动**：球窗口是固定全屏透明 layer-shell 层，拖动时只改内部坐标，不受 Wayland 重定位延迟影响
 - **设置持久化**：`settings.json` 原子写入；位置、大小、透明度等重启后恢复
@@ -78,6 +79,7 @@ EOF
 | 右键单击悬浮球 | 打开设置面板 |
 | 菜单内鼠标悬停扇区 | 高亮该项 |
 | 左键点击扇区 | 执行对应命令并收起菜单 |
+| 左键点击左上角 `PIE MENU` 小牌 | 收起菜单并打开系统应用启动菜单（Plasma Kickoff） |
 | 数字键 `1`–`8` / `Enter` | 执行对应项 / 当前悬停项 |
 | `Esc`、右键、点击环外、鼠标移出弹层 | 收起菜单回到悬浮球 |
 
