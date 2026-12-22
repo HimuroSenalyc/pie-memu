@@ -1,4 +1,4 @@
-// PieMenu v1.3.1 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 可换主题色）
+// PieMenu v1.3.2 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 可换主题色）
 // 结构：单个 QML 进程（宿主 pie-menu-host），三层 layer-shell 窗口
 //   ballWin     : 全屏透明层，只有悬浮球本体矩形接收输入（宿主 setMask → wl_surface input_region）
 //   menuWin     : 640×640 overlay 弹层（无遮罩、不全屏），从球心原地绽放饼菜单
@@ -15,7 +15,7 @@ import org.kde.layershell 1.0 as LayerShell
 Item {
     id: root
 
-    readonly property string appVersion: "1.3.1"
+    readonly property string appVersion: "1.3.2"
 
     // ---- Endfield 字体（子集 TTF：拉丁 / 数字；中文走 Noto Sans CJK SC）----
     FontLoader { id: fReg;  source: "fonts/HarmonyOS_Sans_Regular.ttf" }
@@ -157,6 +157,7 @@ Item {
     property int hovered: -1
     property int fired: -1
     property real fireT: 0
+    property bool pointerInMenu: true   // 指针是否在 640×640 菜单弹层内（leavePoll 每 40ms 更新）
 
     // ---- 每个扇区的独立高亮量（hover 平滑淡入淡出；上限 12 项）----
     property real h0: hovered === 0 ? 1 : 0
@@ -231,8 +232,31 @@ Item {
         id: leaveTimer
         interval: 140
         onTriggered: {
-            if (root.autoCloseOnLeave && !root.closing && root.fired < 0 && root.openT > 0.20 && !menuMouse.containsMouse)
+            if (root.autoCloseOnLeave && !root.closing && root.fired < 0 && root.openT > 0.20 && !root.pointerInMenu)
                 root.closeMenu()
+        }
+    }
+    // 鼠标移出收起：Wayland layer-shell 下 QML hover 的 onExited 不可靠，菜单打开期间
+    // 每 40ms 用宿主 pieCursor.pos()（合成器全局指针坐标，与拖动同源）判断是否还在
+    // 菜单弹层矩形内；出界则启动 leaveTimer（140ms 内移回则取消），不依赖 hover 事件。
+    Timer {
+        id: leavePoll
+        interval: 40
+        repeat: true
+        running: root.menuWin !== null && root.menuWin.visible && !root.closing && root.fired < 0
+        onTriggered: {
+            if (typeof pieCursor === "undefined" || !pieCursor) return
+            var p = pieCursor.pos()
+            var inside = p.x >= root.menuX && p.x < root.menuX + root.sceneSize
+                      && p.y >= root.menuY && p.y < root.menuY + root.sceneSize
+            if (inside) {
+                root.pointerInMenu = true
+                leaveTimer.stop()
+            } else {
+                root.pointerInMenu = false
+                if (root.autoCloseOnLeave && root.openT > 0.20 && !leaveTimer.running)
+                    leaveTimer.restart()
+            }
         }
     }
     NumberAnimation {
@@ -608,6 +632,8 @@ Item {
         anchorOffX = bx - menuX
         anchorOffY = by - menuY
         // 先显示菜单，再隐藏球（避免“最后一个窗口关闭”触发退出）
+        pointerInMenu = true
+        leaveTimer.stop()
         menuWin.everActive = false
         menuWin.visible = true
         menuWin.requestActivate()
@@ -1203,13 +1229,9 @@ Item {
                 cursorShape: root.brandHover ? Qt.PointingHandCursor : Qt.ArrowCursor
 
                 // 始终跟踪指针位置，保证 containsMouse 准确
-                onEntered: leaveTimer.stop()
-                // 指针移出立即计时收起（不要等 openT 阈值：开菜单动画期间移出也要能收）
-                onExited: {
-                    root.brandHover = false
-                    if (root.autoCloseOnLeave && !root.closing && root.fired < 0)
-                        leaveTimer.restart()
-                }
+                // 鼠标移出收起改由 leavePoll（pieCursor.pos() 轮询）负责，
+                // onExited/onEntered 在 Wayland layer-shell 下不可靠，这里只复位品牌悬停
+                onExited: root.brandHover = false
 
                 onPositionChanged: function (mouse) {
                     if (root.openT < 0.5 || root.fired >= 0 || root.closing) return

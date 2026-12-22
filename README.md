@@ -8,7 +8,7 @@
 ![fire](preview-fire.png)
 ![settings](preview-settings.png)
 
-> 当前版本：**v1.3.1**（见 [CHANGELOG.md](CHANGELOG.md)）
+> 当前版本：**v1.3.2**（见 [CHANGELOG.md](CHANGELOG.md)）
 
 ## 特性
 
@@ -201,6 +201,7 @@ pie-menu/
 - **设置窗口为什么不能用 Meta+拖动 / v1.3.1 修了什么**：设置窗口是 `layer-shell` 的 `overlay` surface，不是普通 xdg-toplevel，KWin 不把它纳入窗口管理/移动快捷键；因此窗口内自绘了标题栏与侧栏两块拖动区。v1.3.0 的做法是改 layer-shell margins 来挪窗口，每次改都触发合成器重配（卡顿来源）；v1.3.1 改为与悬浮球同源——窗口固定全屏透明，拖动只改内部 960×740 面板的 `x/y`（本地重绘），同时用 `setSettingsMask` 更新输入区域掩码，面板外点击穿透。指针坐标仍 16ms 轮询 `pieCursor.pos()`。
 - **为什么不用 `qml` 运行时工具**：`qml` 加载 Item 根时会自动开一个多余的 `Qml Runtime` 宿主窗口，且 Item 根下静态声明的 `Window { visible: true }` 不显示。本项目改为极简 C++ 宿主 + `Component { Window {...} }` 动态 `createObject(null)`，屏幕上只剩悬浮球、饼菜单（展开时）、设置窗口（打开时）。
 - **拖动为什么不用 `mapToGlobal`**：Wayland 下移动 layer surface 必须改 margin 并等合成器 configure 往返，至少滞后 1–2 帧；若用 `mapToGlobal` 取指针坐标，会因滞后窗口位置形成反馈回路，越拖越偏。现在 `pieCursor.pos()` 直接读合成器的全局指针位置，球窗口固定全屏透明，拖动时窗口本身完全不动。
+- **鼠标移出收起（v1.3.2 修复）**：原先靠 QML `MouseArea.onExited`，Wayland layer-shell 下收到指针离开事件不可靠，真机开着开关也不收；v1.3.2 改为菜单打开期间每 40ms 轮询 `pieCursor.pos()` 判断指针是否还在 640×640 弹层内，出界后启动 140ms `leaveTimer` → `closeMenu()`（受 `autoCloseOnLeave` 开关控制，不动开关则照旧只点环外 / 右键 / Esc 收起）。
 - **输入穿透**：全屏球窗口与设置窗口都通过 `QWindow::setMask`（Wayland 下转为 `wl_surface.set_input_region`）限定输入区域：球只占球本体矩形，设置窗只占当前面板矩形（拖动时同步更新），其他区域点击穿透到下层窗口。
 - **执行命令**：QML 通过 stderr 输出 `PIE_EXEC:<cmd>`，`run.sh` 捕获后 `setsid sh -c` 后台执行，脱离进程组。
 - **QML 模块路径**：`run.sh` 用 `ldd pie-menu-host` 找到 `libQt6Quick` 路径并反推同版本 `lib/qt-6/qml`，避免与系统中另一套 Qt 混用导致静默无窗口。

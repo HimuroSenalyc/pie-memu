@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PieMenu v1.3.1 启动脚本（常驻悬浮球 + 饼菜单）
+# PieMenu v1.3.2 启动脚本（常驻悬浮球 + 饼菜单）
 #   ./run.sh
 # 优先用自带宿主 pie-menu-host 启动（不创建多余的 "Qml Runtime" 窗口），
 # 找不到宿主时回退到 qtdeclarative 的 qml 工具。

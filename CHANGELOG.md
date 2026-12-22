@@ -2,6 +2,12 @@
 
 > 版本规则：`a` 整体大改（大视觉/大功能）、`b` 新功能、`c` bug 或视觉微调，见 README「版本号规则」。
 
+## v1.3.2 — 2026-12-22
+
+- **修复鼠标移出收起（真机失效）**：原先靠 QML `MouseArea.onExited` 触发 `leaveTimer`，在 Wayland layer-shell 下收不到指针离开事件，开着「鼠标移出收起」开关鼠标移出弹层也不收；现改为菜单打开期间 40ms 轮询 `pieCursor.pos()`（合成器全局指针坐标，与拖动同源）判断是否还在 640×640 弹层矩形内，出界后启动 140ms `leaveTimer` 再 `closeMenu()`，140ms 内移回则取消；`onExited` 只保留品牌悬停复位
+- `leaveTimer` 结束判定由 `menuMouse.containsMouse` 改为轮询维护的 `pointerInMenu`；`openMenu` 重置该状态
+- 版本 1.3.2
+
 ## v1.3.1 — 2026-12-22
 
 - **修复设置窗口拖动卡顿**：v1.3.0 拖动靠改 layer-shell margins 移动窗口，每帧触发合成器重配导致很卡、慢半拍；改为与悬浮球同一套方案——窗口固定全屏透明层，拖动只改内部 960×740 面板的 `x/y`（本地重绘），并同步更新输入区域掩码 `setSettingsMask`（`host.cpp` 新增 `PieCursor::setWindowMask(title, …)` 通用掩码接口）
