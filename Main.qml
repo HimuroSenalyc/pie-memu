@@ -1,7 +1,7 @@
-// PieMenu v1.3.2 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 可换主题色）
+// PieMenu v1.3.3 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 可换主题色）
 // 结构：单个 QML 进程（宿主 pie-menu-host），三层 layer-shell 窗口
 //   ballWin     : 全屏透明层，只有悬浮球本体矩形接收输入（宿主 setMask → wl_surface input_region）
-//   menuWin     : 640×640 overlay 弹层（无遮罩、不全屏），从球心原地绽放饼菜单
+//   menuWin     : 全屏透明层 + 内部 640×640 菜单面板（x/y = menuX/menuY，setMenuMask 限定输入），从球心原地绽放饼菜单
 //   settingsWin : 全屏透明层 + 内部 960×740 面板（暗色 HUD 两栏，左分类 + 右内容），仅面板矩形接收输入（setSettingsMask）；右键悬浮球打开；标题栏/侧栏可拖
 // 交互：左键悬浮球 → 从球位绽放菜单；按住拖动 → 移动（可开贴边吸附）；右键悬浮球 → 设置窗口
 //       设置窗口：外观（尺寸 / 不透明度 / 主题色 / 菜单缩放 / 悬停旋转）/
@@ -15,7 +15,7 @@ import org.kde.layershell 1.0 as LayerShell
 Item {
     id: root
 
-    readonly property string appVersion: "1.3.2"
+    readonly property string appVersion: "1.3.3"
 
     // ---- Endfield 字体（子集 TTF：拉丁 / 数字；中文走 Noto Sans CJK SC）----
     FontLoader { id: fReg;  source: "fonts/HarmonyOS_Sans_Regular.ttf" }
@@ -237,8 +237,9 @@ Item {
         }
     }
     // 鼠标移出收起：Wayland layer-shell 下 QML hover 的 onExited 不可靠，菜单打开期间
-    // 每 40ms 用宿主 pieCursor.pos()（合成器全局指针坐标，与拖动同源）判断是否还在
-    // 菜单弹层矩形内；出界则启动 leaveTimer（140ms 内移回则取消），不依赖 hover 事件。
+    // 每 40ms 用宿主 pieCursor.pos()（合成器全局逻辑坐标；菜单窗为 (0,0) 全屏层所以与拖动同源）
+    // 转成相对菜单面板左上角的局部坐标 (lx, ly)，判断是否在 0..sceneSize 面板内；
+    // 出界则启动 leaveTimer（140ms 内移回则取消），不依赖 hover 事件。
     Timer {
         id: leavePoll
         interval: 40
@@ -247,8 +248,11 @@ Item {
         onTriggered: {
             if (typeof pieCursor === "undefined" || !pieCursor) return
             var p = pieCursor.pos()
-            var inside = p.x >= root.menuX && p.x < root.menuX + root.sceneSize
-                      && p.y >= root.menuY && p.y < root.menuY + root.sceneSize
+            // 相对菜单面板的局部坐标（面板在屏幕上位于 menuX/menuY，尺寸 sceneSize）
+            var lx = p.x - root.menuX
+            var ly = p.y - root.menuY
+            var inside = lx >= 0 && lx < root.sceneSize
+                      && ly >= 0 && ly < root.sceneSize
             if (inside) {
                 root.pointerInMenu = true
                 leaveTimer.stop()
@@ -296,6 +300,11 @@ Item {
     function updateSettingsMask() {
         if (typeof pieCursor !== "undefined" && pieCursor && pieCursor.setSettingsMask)
             pieCursor.setSettingsMask(root.settingsX, root.settingsY, root.panelW, root.panelH)
+    }
+    // 菜单窗口同为全屏透明层，输入区域只留 640×640 菜单面板矩形，面板外点击穿透
+    function updateMenuMask() {
+        if (typeof pieCursor !== "undefined" && pieCursor && pieCursor.setMenuMask)
+            pieCursor.setMenuMask(root.menuX, root.menuY, root.sceneSize, root.sceneSize)
     }
 
     // ---- 设置读写（pieSettings 是宿主注入的上下文属性；回退 qml 工具时退化为默认值）----
@@ -634,6 +643,7 @@ Item {
         // 先显示菜单，再隐藏球（避免“最后一个窗口关闭”触发退出）
         pointerInMenu = true
         leaveTimer.stop()
+        root.updateMenuMask()
         menuWin.everActive = false
         menuWin.visible = true
         menuWin.requestActivate()
@@ -870,8 +880,11 @@ Item {
         id: menuComp
     Window {
         id: menuRoot
-        width: root.sceneSize
-        height: root.sceneSize
+        // 全屏透明固定层（与悬浮球/设置窗同源）：窗口固定 (0,0) 铺满屏幕，不改 layer-shell margin。
+        // 640×640 菜单面板是窗口内的 base Item（x/y = menuX/menuY）；输入区域由 setMenuMask 限定在面板矩形。
+        // 这样 pieCursor.pos() 始终是合成器全局逻辑坐标（窗口在 0,0），移出检测算相对面板的局部坐标即可。
+        width: root.scrW
+        height: root.scrH
         visible: false
         color: "transparent"
         flags: Qt.FramelessWindowHint
@@ -887,9 +900,9 @@ Item {
             }
         }
 
-        // 定位跟随悬浮球：以球心为弹层中心，贴边时夹回屏内（Top|Left + margin）
+        // 固定贴 (0,0) 铺满屏幕；菜单面板位置由内部 base Item 的 menuX/menuY 决定
         LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorLeft
-        LayerShell.Window.margins: ({ left: root.menuX, top: root.menuY, right: 0, bottom: 0 })
+        LayerShell.Window.margins: ({ left: 0, top: 0, right: 0, bottom: 0 })
         LayerShell.Window.layer: LayerShell.Window.LayerOverlay
         LayerShell.Window.exclusionZone: 0
         LayerShell.Window.scope: "pie-menu"
@@ -902,7 +915,11 @@ Item {
 
         Item {
             id: base
-            anchors.fill: parent
+            // 菜单面板：全屏层内的 640×640 场景，局部坐标 (0,0)-(sceneSize,sceneSize)
+            x: root.menuX
+            y: root.menuY
+            width: root.sceneSize
+            height: root.sceneSize
             focus: true
 
             Keys.onPressed: function (event) {
@@ -1251,8 +1268,8 @@ Item {
                         root.openLauncher()
                         return
                     }
-                    var dx = mouse.x - menuRoot.width / 2
-                    var dy = mouse.y - menuRoot.height / 2
+                    var dx = mouse.x - root.sceneSize / 2
+                    var dy = mouse.y - root.sceneSize / 2
                     var d = Math.sqrt(dx * dx + dy * dy)
                     if (d < root.innerR || d > root.outerR) { root.closeMenu(); return }
                     root.activate(root.cellAt(mouse.x, mouse.y))

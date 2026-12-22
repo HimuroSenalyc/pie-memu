@@ -2,6 +2,16 @@
 
 > 版本规则：`a` 整体大改（大视觉/大功能）、`b` 新功能、`c` bug 或视觉微调，见 README「版本号规则」。
 
+## v1.3.3 — 2026-12-22
+
+- **修复「点悬浮球展开菜单立刻合上」**：v1.3.2 的移出检测用屏幕绝对坐标 `menuX..menuX+640` 与 `pieCursor.pos()` 比较，但 Wayland 下菜单窗是 640×640 且靠 layer-shell margin 定位，`QCursor::pos()` 返回的是窗口局部坐标系里的坐标，永远落不进全局矩形，于是展开 ~0.2s 就被 `leavePoll → leaveTimer → closeMenu()` 收起
+- 菜单窗口改为与悬浮球/设置窗同源的**全屏透明固定层**（`width/height = scrW/scrH`，margins 0,0）；原 `base` 改为窗口内 640×640 菜单面板（显式 `x/y = menuX/menuY`、`width/height = sceneSize`），面板内坐标保持 0..640 不变
+- 移出检测改为相对面板的局部坐标：`lx = p.x - menuX`、`ly = p.y - menuY`，`0 ≤ lx < sceneSize && 0 ≤ ly < sceneSize` 视为在菜单内
+- `host.cpp` 新增 `PieCursor::setMenuMask(x,y,w,h)`（复用 `setWindowMask("PieMenu", ...)`），`openMenu()` 在 `visible = true` 前先设置，输入区域只留 640×640 面板，面板外点击穿透
+- `menuMouse.onClicked` 中心判断由 `menuRoot.width/2` 改为 `root.sceneSize/2`（窗口已是全屏）
+- 验证：qmllint 0 error；Xvfb 1920×1280 抓图确认全屏层内 640×640 面板仍在右侧原位置渲染；离屏测试确认窗口 800×800、面板 (160,160) 640×640、指针在面板外时自动收起、关掉开关则保持展开
+- 版本 1.3.3
+
 ## v1.3.2 — 2026-12-22
 
 - **修复鼠标移出收起（真机失效）**：原先靠 QML `MouseArea.onExited` 触发 `leaveTimer`，在 Wayland layer-shell 下收不到指针离开事件，开着「鼠标移出收起」开关鼠标移出弹层也不收；现改为菜单打开期间 40ms 轮询 `pieCursor.pos()`（合成器全局指针坐标，与拖动同源）判断是否还在 640×640 弹层矩形内，出界后启动 140ms `leaveTimer` 再 `closeMenu()`，140ms 内移回则取消；`onExited` 只保留品牌悬停复位
