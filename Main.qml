@@ -1,7 +1,7 @@
-// PieMenu v1.3.3 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 可换主题色）
+// PieMenu v1.3.4 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 可换主题色）
 // 结构：单个 QML 进程（宿主 pie-menu-host），三层 layer-shell 窗口
 //   ballWin     : 全屏透明层，只有悬浮球本体矩形接收输入（宿主 setMask → wl_surface input_region）
-//   menuWin     : 全屏透明层 + 内部 640×640 菜单面板（x/y = menuX/menuY，setMenuMask 限定输入），从球心原地绽放饼菜单
+//   menuWin     : 全屏透明层 + 内部 640×640 菜单面板（x/y = menuX/menuY）；打开期间整屏收指针事件（不设 mask），面板外点击/移出收起
 //   settingsWin : 全屏透明层 + 内部 960×740 面板（暗色 HUD 两栏，左分类 + 右内容），仅面板矩形接收输入（setSettingsMask）；右键悬浮球打开；标题栏/侧栏可拖
 // 交互：左键悬浮球 → 从球位绽放菜单；按住拖动 → 移动（可开贴边吸附）；右键悬浮球 → 设置窗口
 //       设置窗口：外观（尺寸 / 不透明度 / 主题色 / 菜单缩放 / 悬停旋转）/
@@ -15,7 +15,7 @@ import org.kde.layershell 1.0 as LayerShell
 Item {
     id: root
 
-    readonly property string appVersion: "1.3.3"
+    readonly property string appVersion: "1.3.4"
 
     // ---- Endfield 字体（子集 TTF：拉丁 / 数字；中文走 Noto Sans CJK SC）----
     FontLoader { id: fReg;  source: "fonts/HarmonyOS_Sans_Regular.ttf" }
@@ -301,11 +301,7 @@ Item {
         if (typeof pieCursor !== "undefined" && pieCursor && pieCursor.setSettingsMask)
             pieCursor.setSettingsMask(root.settingsX, root.settingsY, root.panelW, root.panelH)
     }
-    // 菜单窗口同为全屏透明层，输入区域只留 640×640 菜单面板矩形，面板外点击穿透
-    function updateMenuMask() {
-        if (typeof pieCursor !== "undefined" && pieCursor && pieCursor.setMenuMask)
-            pieCursor.setMenuMask(root.menuX, root.menuY, root.sceneSize, root.sceneSize)
-    }
+    // 菜单窗口不设输入 mask：Wayland 下需整屏接收 pointer motion 才能在未按键时跟踪移出
 
     // ---- 设置读写（pieSettings 是宿主注入的上下文属性；回退 qml 工具时退化为默认值）----
     function settingsApi() {
@@ -643,7 +639,6 @@ Item {
         // 先显示菜单，再隐藏球（避免“最后一个窗口关闭”触发退出）
         pointerInMenu = true
         leaveTimer.stop()
-        root.updateMenuMask()
         menuWin.everActive = false
         menuWin.visible = true
         menuWin.requestActivate()
@@ -873,16 +868,18 @@ Item {
     }
 
     // ================================================================
-    // 菜单窗口（640×640 layer-shell overlay，贴右缘垂直居中，仅展开时可见）
-    // 不再是全屏遮罩：只覆盖饼菜单所在的小方块，指针移出即收起
+    // 菜单窗口：全屏透明固定层 + 内部 640×640 菜单面板（menuX/menuY），仅展开时可见
+    // 打开期间整屏接收指针事件（不设 mask）以便跟踪移出；面板外点击/移出即收起
     // ================================================================
     Component {
         id: menuComp
     Window {
         id: menuRoot
         // 全屏透明固定层（与悬浮球/设置窗同源）：窗口固定 (0,0) 铺满屏幕，不改 layer-shell margin。
-        // 640×640 菜单面板是窗口内的 base Item（x/y = menuX/menuY）；输入区域由 setMenuMask 限定在面板矩形。
-        // 这样 pieCursor.pos() 始终是合成器全局逻辑坐标（窗口在 0,0），移出检测算相对面板的局部坐标即可。
+        // 640×640 菜单面板是窗口内的 base Item（x/y = menuX/menuY）。
+        // 注意：菜单层不设输入 mask，整屏接收指针事件——若 mask 裁到面板矩形，指针移出后
+        // wl_pointer 焦点转给下层窗口，本应用收不到 motion，QCursor::pos() 冻结在面板内，
+        // leavePoll 永远判 inside（v1.3.3 真机“不自动收起”的原因）。面板外点击由 backdrop 收起。
         width: root.scrW
         height: root.scrH
         visible: false
@@ -912,6 +909,17 @@ Item {
         LayerShell.Window.wantsToBeOnActiveScreen: true
 
         function forceBaseFocus() { base.forceActiveFocus() }
+
+        // 面板外点击（屏幕其余区域）→ 同“点击环外”收起菜单。
+        // 菜单层不设 mask 会整屏接收输入，所以必须显式接住面板外的点击。
+        MouseArea {
+            id: backdrop
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: {
+                if (!root.closing && root.fired < 0) root.closeMenu()
+            }
+        }
 
         Item {
             id: base

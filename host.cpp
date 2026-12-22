@@ -1,10 +1,10 @@
-// pie-menu-host — PieMenu 极简 Qt Quick 宿主（v1.3.3）
+// pie-menu-host — PieMenu 极简 Qt Quick 宿主（v1.3.4）
 //
 // 根对象是 Item（含三个动态创建的子 Window），QQmlApplicationEngine 不会额外创建
 // 宿主窗口，因此不会出现多余的 "QML Runtime" 窗口；启动也比 qml 运行时工具更快、更省内存。
 //
 // 注入给 QML 的两个上下文对象：
-//   pieCursor   — pos() 取合成器上报的全局指针坐标；setBallMask()/setMenuMask()/setSettingsMask() 设悬浮球、菜单面板、设置窗输入区域
+//   pieCursor   — pos() 取合成器上报的全局指针坐标；setBallMask()/setSettingsMask() 设悬浮球、设置窗输入区域（菜单层不设 mask）
 //   pieSettings — settings.json 读写；开机自启 desktop 文件的开关
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -20,11 +20,11 @@
 #include <QStandardPaths>
 #include <cstdio>
 
-static const char kAppVersion[] = "1.3.3";
+static const char kAppVersion[] = "1.3.4";
 
 // 暴露给 QML 的宿主能力：
 // 1. pos()：合成器上报的全局指针坐标（逻辑像素）。拖动不能用 mapToGlobal。
-// 2. setBallMask() / setMenuMask() / setSettingsMask()：给全屏透明层设置输入区域掩码（QWindow::setMask
+// 2. setBallMask() / setSettingsMask()：给全屏透明层设置输入区域掩码（QWindow::setMask
 //    在 Wayland 平台会走 wl_surface.set_input_region），只让球本体接收鼠标，
 //    其余全屏区域点击穿透到下层窗口。
 class PieCursor : public QObject
@@ -49,11 +49,6 @@ public:
     Q_INVOKABLE void setBallMask(int x, int y, int w, int h)
     {
         setWindowMask(QStringLiteral("PieMenu Ball"), x, y, w, h);
-    }
-    // 菜单窗口：全屏透明层，只在 640×640 菜单面板矩形内接收输入
-    Q_INVOKABLE void setMenuMask(int x, int y, int w, int h)
-    {
-        setWindowMask(QStringLiteral("PieMenu"), x, y, w, h);
     }
     // 设置窗口：全屏透明层，只在 960×740 面板矩形内接收输入
     Q_INVOKABLE void setSettingsMask(int x, int y, int w, int h)

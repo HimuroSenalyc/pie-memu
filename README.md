@@ -8,12 +8,12 @@
 ![fire](preview-fire.png)
 ![settings](preview-settings.png)
 
-> 当前版本：**v1.3.3**（见 [CHANGELOG.md](CHANGELOG.md)）
+> 当前版本：**v1.3.4**（见 [CHANGELOG.md](CHANGELOG.md)）
 
 ## 特性
 
 - **常驻悬浮球**：置顶但不抢焦点，`exclusionZone = 0`，只占球本体那一小块输入区域，其他窗口照常点击
-- **原地绽放饼菜单**：左键点球，从球心缩放展开 640×640 饼菜单（无全屏遮罩、无多余窗口）
+- **原地绽放饼菜单**：左键点球，从球心缩放展开 640×640 饼菜单（无暗幕遮罩；菜单打开时全屏透明层只收指针以支持移出检测，面板外点击即收起）
 - **左上角品牌牌可点**：点击菜单左上角的 `PIE MENU` 小牌 → 收起菜单并打开桌面应用启动菜单（KDE Plasma Kickoff / Dashboard，走 `org.kde.PlasmaShell.activateLauncherMenu`）
 - **高自定义设置窗口**：右键悬浮球弹出 960×740 窗口，仿 KDE 系统设置的左侧分类 + 右侧页面，**暗色终末地 HUD 配色**（墨黑底 + 纸白字 + 主题色强调，不再大片亮色刺眼）；分「外观 / 交互 / 菜单项 / 系统」四页，带悬浮球实时预览
 - **设置窗口可拖动**：按住标题栏或左侧品牌区即可移动，跟手不卡（窗口本身是全屏透明固定层，拖动只移动内部 960×740 面板并同步输入掩码；layer-shell 归合成器管，KWin 的 Meta+拖动只管普通窗口，所以自绘拖动区）；位置夹在屏幕内
@@ -87,7 +87,7 @@ EOF
 | 左键点击扇区 | 执行对应命令并收起菜单 |
 | 左键点击左上角 `PIE MENU` 小牌 | 收起菜单并打开系统应用启动菜单（Plasma Kickoff） |
 | 数字键 `1`–`9` / `0`（第 10 项）/ `Enter` | 执行对应项 / 当前悬停项 |
-| `Esc`、右键、点击环外、鼠标移出弹层 | 收起菜单回到悬浮球（移出/失焦可在设置里关闭） |
+| `Esc`、右键、点击环外 / 菜单面板外任意位置、鼠标移出弹层 | 收起菜单回到悬浮球（移出/失焦可在设置里关闭） |
 
 > 键盘快捷键依赖合成器是否把焦点交给临时弹层；若在某个合成器下无响应，鼠标交互不受影响。
 
@@ -201,8 +201,11 @@ pie-menu/
 - **设置窗口为什么不能用 Meta+拖动 / v1.3.1 修了什么**：设置窗口是 `layer-shell` 的 `overlay` surface，不是普通 xdg-toplevel，KWin 不把它纳入窗口管理/移动快捷键；因此窗口内自绘了标题栏与侧栏两块拖动区。v1.3.0 的做法是改 layer-shell margins 来挪窗口，每次改都触发合成器重配（卡顿来源）；v1.3.1 改为与悬浮球同源——窗口固定全屏透明，拖动只改内部 960×740 面板的 `x/y`（本地重绘），同时用 `setSettingsMask` 更新输入区域掩码，面板外点击穿透。指针坐标仍 16ms 轮询 `pieCursor.pos()`。
 - **为什么不用 `qml` 运行时工具**：`qml` 加载 Item 根时会自动开一个多余的 `Qml Runtime` 宿主窗口，且 Item 根下静态声明的 `Window { visible: true }` 不显示。本项目改为极简 C++ 宿主 + `Component { Window {...} }` 动态 `createObject(null)`，屏幕上只剩悬浮球、饼菜单（展开时）、设置窗口（打开时）。
 - **拖动为什么不用 `mapToGlobal`**：Wayland 下移动 layer surface 必须改 margin 并等合成器 configure 往返，至少滞后 1–2 帧；若用 `mapToGlobal` 取指针坐标，会因滞后窗口位置形成反馈回路，越拖越偏。现在 `pieCursor.pos()` 直接读合成器的全局指针位置，球窗口固定全屏透明，拖动时窗口本身完全不动。
-- **鼠标移出收起（v1.3.2 加入，v1.3.3 修正坐标系）**：原先靠 QML `MouseArea.onExited`，Wayland layer-shell 下收不到指针离开事件；改为菜单打开期间每 40ms 轮询 `pieCursor.pos()`。v1.3.2 用屏幕坐标 `(menuX..menuX+640)` 判定，真机上菜单窗是 640×640 且靠 layer-shell margin 定位，Wayland 下 `QCursor::pos()` 仍按窗口局部坐标系返回，算出来不在「全局矩形」内，导致点球展开就立刻被收起。v1.3.3 把菜单窗也改成和悬浮球 / 设置窗一样的**全屏透明固定层**（窗口固定 (0,0)，640×640 面板是内部 `base` Item，`x/y = menuX/menuY`），`pieCursor.pos()` 恢复为真实全局坐标；检测改为**相对菜单面板的局部坐标**：`lx = p.x - menuX`、`ly = p.y - menuY`，在 `0..sceneSize` 内即视为在菜单内，出界 140ms 后 `closeMenu()`（受 `autoCloseOnLeave` 开关控制）。
-- **输入穿透**：球窗口、菜单窗口、设置窗口都是全屏透明固定层，均通过 `QWindow::setMask`（Wayland 下转为 `wl_surface.set_input_region`）限定输入区域：球只占球本体矩形、菜单只占 640×640 面板矩形（`setMenuMask`）、设置窗只占 960×740 面板矩形（`setSettingsMask`，拖动时同步更新），其他区域点击穿透到下层窗口。
+- **鼠标移出收起（v1.3.2 加入，v1.3.3 修坐标系，v1.3.4 修「不收回」）**：原先靠 QML `MouseArea.onExited`，Wayland layer-shell 下收不到指针离开事件；改为菜单打开期间每 40ms 轮询 `pieCursor.pos()`。
+  - v1.3.2 用屏幕坐标 `(menuX..menuX+640)` 判定，但菜单窗是 640×640 且靠 layer-shell margin 定位，Wayland 下 `QCursor::pos()` 按窗口局部坐标返回，永远落不进「全局矩形」→ 点球展开立刻被收起。
+  - v1.3.3 把菜单窗也改成和悬浮球 / 设置窗一样的**全屏透明固定层**（窗口固定 (0,0)，640×640 面板是内部 `base` Item，`x/y = menuX/menuY`），`pieCursor.pos()` 恢复真实全局坐标；检测改为**相对菜单面板的局部坐标**：`lx = p.x - menuX`、`ly = p.y - menuY`，在 `0..sceneSize` 内即视为在菜单内，出界 140ms 后 `closeMenu()`（受 `autoCloseOnLeave` 开关控制）。
+  - v1.3.3 又给菜单层设了面板矩形 mask，结果真机鼠标移出面板**不再收起**：Wayland 没有「不靠 pointer 事件读全局指针」的协议，mask 裁到面板后，指针移出面板时 `wl_pointer` 焦点转给下层窗口，本应用收不到 motion，QCursor 冻结在面板内最后位置，`leavePoll` 永远判 inside。v1.3.4 **取消菜单层的 mask**（打开期间整屏收指针事件，motion 不断更新），并新增 `backdrop` MouseArea 接住面板外点击当「点击环外」收起。代价：菜单打开期间整屏点击被菜单层接住（模态），点任何位置都会先收起菜单，不再穿透给下层窗口。
+- **输入穿透**：球窗口、设置窗口都是全屏透明固定层，均通过 `QWindow::setMask`（Wayland 下转为 `wl_surface.set_input_region`）限定输入区域：球只占球本体矩形（`setBallMask`）、设置窗只占 960×740 面板矩形（`setSettingsMask`，拖动时同步更新），其他区域点击穿透到下层窗口。**菜单窗口例外**：打开期间不设 mask（整屏收指针），面板外点击由 `backdrop` 收起菜单，不穿透。
 - **执行命令**：QML 通过 stderr 输出 `PIE_EXEC:<cmd>`，`run.sh` 捕获后 `setsid sh -c` 后台执行，脱离进程组。
 - **QML 模块路径**：`run.sh` 用 `ldd pie-menu-host` 找到 `libQt6Quick` 路径并反推同版本 `lib/qt-6/qml`，避免与系统中另一套 Qt 混用导致静默无窗口。
 
