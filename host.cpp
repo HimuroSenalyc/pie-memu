@@ -1,10 +1,10 @@
-// pie-menu-host — PieMenu 极简 Qt Quick 宿主（v1.0.1）
+// pie-menu-host — PieMenu 极简 Qt Quick 宿主（v1.3.1）
 //
 // 根对象是 Item（含三个动态创建的子 Window），QQmlApplicationEngine 不会额外创建
 // 宿主窗口，因此不会出现多余的 "QML Runtime" 窗口；启动也比 qml 运行时工具更快、更省内存。
 //
 // 注入给 QML 的两个上下文对象：
-//   pieCursor   — pos() 取合成器上报的全局指针坐标；setBallMask() 设悬浮球输入区域
+//   pieCursor   — pos() 取合成器上报的全局指针坐标；setBallMask()/setSettingsMask() 设悬浮球、设置窗输入区域
 //   pieSettings — settings.json 读写；开机自启 desktop 文件的开关
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -20,11 +20,11 @@
 #include <QStandardPaths>
 #include <cstdio>
 
-static const char kAppVersion[] = "1.0.1";
+static const char kAppVersion[] = "1.3.1";
 
 // 暴露给 QML 的宿主能力：
 // 1. pos()：合成器上报的全局指针坐标（逻辑像素）。拖动不能用 mapToGlobal。
-// 2. setBallMask()：给全屏透明的悬浮球窗口设置输入区域掩码（QWindow::setMask
+// 2. setBallMask() 或 setSettingsMask()：给全屏透明层设置输入区域掩码（QWindow::setMask
 //    在 Wayland 平台会走 wl_surface.set_input_region），只让球本体接收鼠标，
 //    其余全屏区域点击穿透到下层窗口。
 class PieCursor : public QObject
@@ -33,16 +33,27 @@ class PieCursor : public QObject
 public:
     using QObject::QObject;
     Q_INVOKABLE QPointF pos() const { return QCursor::pos(); }
-    Q_INVOKABLE void setBallMask(int x, int y, int w, int h)
+    // 通用：按窗口 title 设置输入区域掩码（Wayland 下走 wl_surface.set_input_region），
+    // 让全屏透明层只在指定矩形内接收鼠标，其余区域点击穿透。
+    Q_INVOKABLE void setWindowMask(const QString &title, int x, int y, int w, int h)
     {
         const QRect r(x, y, w, h);
         const auto windows = QGuiApplication::topLevelWindows();
         for (QWindow *win : windows) {
-            if (win->title() == QLatin1String("PieMenu Ball")) {
+            if (win->title() == title) {
                 win->setMask(QRegion(r));
                 return;
             }
         }
+    }
+    Q_INVOKABLE void setBallMask(int x, int y, int w, int h)
+    {
+        setWindowMask(QStringLiteral("PieMenu Ball"), x, y, w, h);
+    }
+    // 设置窗口：全屏透明层，只在 960×740 面板矩形内接收输入
+    Q_INVOKABLE void setSettingsMask(int x, int y, int w, int h)
+    {
+        setWindowMask(QStringLiteral("PieMenu Settings"), x, y, w, h);
     }
 };
 
@@ -50,7 +61,7 @@ public:
 // - settings.json 优先放在可执行文件同目录（便携、删目录即清干净）；
 //   若目录只读（例如装到 /usr/bin 等系统路径），回退到 ~/.config/pie-menu/settings.json。
 // - autostart 开关只读写 $XDG_CONFIG_HOME/autostart/pie-menu.desktop 这一个文件
-//   （用户点设置面板的开关才会触发；默认什么都不写）。
+//   （用户点设置窗口的开关才会触发；默认什么都不写）。
 class PieSettings : public QObject
 {
     Q_OBJECT
@@ -73,6 +84,9 @@ public:
         return QDir(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation))
             .filePath(QStringLiteral("autostart/pie-menu.desktop"));
     }
+
+    // 当前生效的 settings.json 路径（设置窗口「系统」页显示用）
+    Q_INVOKABLE QString path() const { return settingsPath(); }
 
     // 读 settings.json 原文（不存在返回空串）
     Q_INVOKABLE QString load() const

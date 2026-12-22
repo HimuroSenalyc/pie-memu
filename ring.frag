@@ -23,6 +23,10 @@ layout(std140, binding = 0) uniform buf {
     float uOuter;
     float uGap;       // radians, full gap between sectors
     float uHub;       // hub radius
+    vec4 uHlC;        // highlight amounts for sectors 8..11（v1.2 菜单项上限 12）
+    vec3 uCA;         // 主题主色
+    vec3 uCB;         // 主题辅色
+    vec3 uCC;         // 主题第三色
 } ubuf;
 
 const float PI  = 3.14159265359;
@@ -33,9 +37,6 @@ const vec3 PAPER_HI = vec3(0.996, 0.995, 0.988); // #FEFDFC
 const vec3 PAPER_LO = vec3(0.933, 0.929, 0.910); // #EEEDE8
 const vec3 INK      = vec3(0.192, 0.192, 0.192); // #313131
 const vec3 INK_D    = vec3(0.075, 0.075, 0.075);
-const vec3 YELLOW   = vec3(1.000, 0.980, 0.000); // #FFFA00
-const vec3 ACCENT   = vec3(0.980, 0.831, 0.122); // #FAD41F
-const vec3 AMBER    = vec3(0.941, 0.553, 0.212); // #F08D36
 
 float hlAt(float idx) {
     if (idx < 0.5) return ubuf.uHlA.x;
@@ -46,6 +47,10 @@ float hlAt(float idx) {
     if (idx < 5.5) return ubuf.uHlB.y;
     if (idx < 6.5) return ubuf.uHlB.z;
     if (idx < 7.5) return ubuf.uHlB.w;
+    if (idx < 8.5) return ubuf.uHlC.x;
+    if (idx < 9.5) return ubuf.uHlC.y;
+    if (idx < 10.5) return ubuf.uHlC.z;
+    if (idx < 11.5) return ubuf.uHlC.w;
     return 0.0;
 }
 
@@ -115,7 +120,7 @@ void main() {
         float g = exp(-pow(dA / (0.52 * seg), 2.0));
         float gb = smoothstep(rIn - 30.0, rIn - 4.0, r)
                  * (1.0 - smoothstep(R + 4.0, R + 56.0, r));
-        res = blendOver(res, YELLOW, g * gb * (hl * 0.22 + fire * 0.30) * vis);
+        res = blendOver(res, ubuf.uCA, g * gb * (hl * 0.22 + fire * 0.30) * vis);
     }
 
     // ---------- outer gauge: amber rings, 5°/15° ticks, yellow arc indicators ----------
@@ -124,7 +129,7 @@ void main() {
 
         // thin amber hairline just outside the ring
         float ringA = lineBand(r, R + 15.0, 0.6, aa);
-        res = blendOver(res, AMBER, ringA * 0.60 * gauge);
+        res = blendOver(res, ubuf.uCC, ringA * 0.60 * gauge);
 
         // minor ticks every 5deg
         float deg = a * 180.0 / PI;
@@ -137,14 +142,14 @@ void main() {
         float d15 = abs(fract(deg / 15.0 + 0.5) - 0.5) * 15.0 * (PI / 180.0) * r;
         float tickB = (1.0 - smoothstep(0.55, 1.15, d15))
                     * smoothstep(R + 21.0, R + 22.0, r) * (1.0 - smoothstep(R + 34.0, R + 35.0, r));
-        res = blendOver(res, ACCENT, tickB * 0.55 * gauge);
+        res = blendOver(res, ubuf.uCB, tickB * 0.55 * gauge);
 
         // per-sector arc indicator (idle: dim yellow, hover: thick bright yellow)
         float arcW = mix(4.2, 6.8, hl);
         float arcR = R + 46.0;
         float arc = (1.0 - smoothstep(arcW * 0.5 - 0.6, arcW * 0.5 + 0.6, abs(r - arcR)))
                   * (1.0 - smoothstep(0.285 * seg * r - 1.0, 0.285 * seg * r + 1.0, dA * r));
-        res = blendOver(res, mix(ACCENT, YELLOW, hl), arc * mix(0.55, 1.0, hl) * smoothstep(0.5, 0.95, open));
+        res = blendOver(res, mix(ubuf.uCB, ubuf.uCA, hl), arc * mix(0.55, 1.0, hl) * smoothstep(0.5, 0.95, open));
 
         // hover marker: yellow wedge pointing inward at the hovered sector
         if (hl > 0.01) {
@@ -153,7 +158,7 @@ void main() {
                 float halfW = rad * 0.62;
                 float tri = 1.0 - smoothstep(halfW - 0.8, halfW + 0.8, dA * r);
                 tri *= smoothstep(0.0, 1.2, rad) * (1.0 - smoothstep(11.5, 13.0, rad));
-                res = blendOver(res, YELLOW, tri * hl * gauge);
+                res = blendOver(res, ubuf.uCA, tri * hl * gauge);
             }
         }
     }
@@ -187,12 +192,12 @@ void main() {
             float bandIn = smoothstep(R - 16.5, R - 14.8, r);
             if (bandIn > 0.001 && hl > 0.001) {
                 float stripe = step(0.5, fract((p.x - p.y) / 7.5));
-                vec3 haz = mix(YELLOW, INK_D, stripe * 0.94);
+                vec3 haz = mix(ubuf.uCA, INK_D, stripe * 0.94);
                 col = mix(col, haz, bandIn * hl);
             }
 
             // fired: whole card floods yellow
-            col = mix(col, YELLOW, fire);
+            col = mix(col, ubuf.uCA, fire);
 
             // ink border (~1.8px)
             float core = 1.0 - smoothstep(-aa, aa, d + 1.8);
@@ -210,7 +215,7 @@ void main() {
             float anyF = (ubuf.uFired > -0.5) ? clamp(ubuf.uFire * 4.0, 0.0, 1.0) : 0.0;
 
             // yellow outer ring + paper hairline
-            res = blendOver(res, mix(ACCENT, YELLOW, 0.65), lineBand(r, RR + 7.0, 1.35, aa) * 0.92 * hubVis);
+            res = blendOver(res, mix(ubuf.uCB, ubuf.uCA, 0.65), lineBand(r, RR + 7.0, 1.35, aa) * 0.92 * hubVis);
             res = blendOver(res, PAPER_HI, lineBand(r, RR + 12.0, 0.5, aa) * 0.26 * hubVis);
 
             float hs = mix(0.90, 1.0, easeOutCubic(hubVis));
@@ -238,7 +243,7 @@ void main() {
                 col = mix(col, INK, clamp(t1 * 0.28 + t2 * 0.52, 0.0, 1.0));
 
                 // fired: hub floods yellow
-                col = mix(col, YELLOW, anyF * 0.96);
+                col = mix(col, ubuf.uCA, anyF * 0.96);
 
                 // ink border (~2.2px)
                 float core = 1.0 - smoothstep(-aa, aa, dh + 2.2);
@@ -260,7 +265,7 @@ void main() {
             float lead = (1.0 - smoothstep(0.8, 2.0, abs(dAng) * r)) * ringRad;
             float trailAng = mod(sA - a, TAU);
             float trail = (trailAng < 0.9 ? pow(1.0 - trailAng / 0.9, 2.0) : 0.0) * ringRad;
-            res = blendOver(res, YELLOW, trail * 0.28 * fade);
+            res = blendOver(res, ubuf.uCA, trail * 0.28 * fade);
             res = blendOver(res, vec3(1.0, 0.98, 0.55), lead * 0.80 * fade);
         }
     }

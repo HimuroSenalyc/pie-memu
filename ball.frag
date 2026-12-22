@@ -11,6 +11,8 @@ layout(std140, binding = 0) uniform buf {
     float uHover;   // 0..1 悬停进度
     float uPress;   // 0..1 按下进度（按压泛黄）
     float uSpin;    // 0..TAU 悬停时警示带 / 小饼图缓转相位
+    vec3 uCA;       // 主题主色
+    vec3 uCB;       // 主题辅色
 } ubuf;
 
 const float PI  = 3.14159265359;
@@ -21,8 +23,6 @@ const vec3 PAPER_HI = vec3(0.996, 0.995, 0.988); // #FEFDFC
 const vec3 PAPER_LO = vec3(0.933, 0.929, 0.910); // #EEEDE8
 const vec3 INK      = vec3(0.192, 0.192, 0.192); // #313131
 const vec3 INK_D    = vec3(0.075, 0.075, 0.075);
-const vec3 YELLOW   = vec3(1.000, 0.980, 0.000); // #FFFA00
-const vec3 ACCENT   = vec3(0.980, 0.831, 0.122); // #FAD41F
 
 // 预乘 alpha 叠加：dst 已是预乘颜色
 vec4 over(vec4 dst, vec3 c, float a) {
@@ -45,17 +45,17 @@ void main() {
 
     // 2. hover 亮黄外发光
     float glow = exp(-pow((r - 41.5) / 6.0, 2.0));
-    col = over(col, YELLOW, glow * 0.42 * hover);
+    col = over(col, ubuf.uCA, glow * 0.42 * hover);
 
     // 3. hover 外沿：黄黑 45° 警示斜纹带（旋转相位 spin）
     float band = smoothstep(39.6, 40.4, r) * (1.0 - smoothstep(45.4, 46.2, r));
     float ph = fract((p.x + p.y) / 8.0 + spin * 0.45);
     float yel = step(0.5, ph);
-    col = over(col, mix(INK_D, YELLOW, yel), band * hover);
+    col = over(col, mix(INK_D, ubuf.uCA, yel), band * hover);
 
     // 4. 常驻外细环：琥珀 → hover 变亮黄
     float ring = smoothstep(35.9, 36.5, r) * (1.0 - smoothstep(38.0, 38.6, r));
-    col = over(col, mix(ACCENT, YELLOW, hover), ring);
+    col = over(col, mix(ubuf.uCB, ubuf.uCA, hover), ring);
 
     // 5. 纸白盘面（左上亮右下暗 + 横向微扫描线；按压泛黄）
     float disc = 1.0 - smoothstep(32.4, 33.2, r);
@@ -63,7 +63,7 @@ void main() {
     vec3 paper = mix(PAPER_LO, PAPER_HI, lum);
     float scan = step(0.78, fract(p.y / 4.0 + 0.5));
     paper = mix(paper, INK, 0.045 * scan);
-    paper = mix(paper, YELLOW, press * 0.92);
+    paper = mix(paper, ubuf.uCA, press * 0.92);
     col = over(col, paper, disc);
 
     // 6. 墨色描边（落在纸白盘沿上）
@@ -84,7 +84,7 @@ void main() {
     float dmOuter = 1.0 - smoothstep(5.8, 6.7, q1);
     float dmInner = 1.0 - smoothstep(4.1, 5.0, q1);
     col = over(col, INK, dmOuter);
-    col = over(col, YELLOW, dmInner);
+    col = over(col, ubuf.uCA, dmInner);
 
     fragColor = col * ubuf.qt_Opacity;
 }
