@@ -1,13 +1,13 @@
-// PieMenu v1.3.4 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 可换主题色）
+// PieMenu v1.3.5 — 常驻悬浮球 + 原位绽放饼菜单（Endfield 纸白 / 墨黑 / 可换主题色）
 // 结构：单个 QML 进程（宿主 pie-menu-host），三层 layer-shell 窗口
 //   ballWin     : 全屏透明层，只有悬浮球本体矩形接收输入（宿主 setMask → wl_surface input_region）
-//   menuWin     : 全屏透明层 + 内部 640×640 菜单面板（x/y = menuX/menuY）；打开期间整屏收指针事件（不设 mask），面板外点击/移出收起
+//   menuWin     : 全屏透明层 + 内部 640×640 菜单面板（x/y = menuX/menuY，setMenuMask 限定输入），从球心原地绽放饼菜单
 //   settingsWin : 全屏透明层 + 内部 960×740 面板（暗色 HUD 两栏，左分类 + 右内容），仅面板矩形接收输入（setSettingsMask）；右键悬浮球打开；标题栏/侧栏可拖
 // 交互：左键悬浮球 → 从球位绽放菜单；按住拖动 → 移动（可开贴边吸附）；右键悬浮球 → 设置窗口
 //       设置窗口：外观（尺寸 / 不透明度 / 主题色 / 菜单缩放 / 悬停旋转）/
-//                 交互（展开方式 / 动画速度 / 贴边吸附 / 记住位置 / 自动收起）/
+//                 交互（展开方式 / 动画速度 / 贴边吸附 / 记住位置 / 失焦收起）/
 //                 菜单项（1–12 项增删、排序、编辑 label·en·glyph·cmd）/ 系统（自启 / 位置重置 / 恢复默认 / 退出）
-//       菜单内 左键执行 / 右键·Esc·点环外·鼠标移出弹层 → 收起回到悬浮球
+//       菜单内 左键执行 / 右键·Esc·点环外 → 收起回到悬浮球
 import QtQuick
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
@@ -15,7 +15,7 @@ import org.kde.layershell 1.0 as LayerShell
 Item {
     id: root
 
-    readonly property string appVersion: "1.3.4"
+    readonly property string appVersion: "1.3.5"
 
     // ---- Endfield 字体（子集 TTF：拉丁 / 数字；中文走 Noto Sans CJK SC）----
     FontLoader { id: fReg;  source: "fonts/HarmonyOS_Sans_Regular.ttf" }
@@ -97,7 +97,6 @@ Item {
     property bool rememberPos: true     // 记住拖动后的位置
     property bool autostartOn: false    // 仅面板显示用，实际状态由 pie-menu.desktop 决定
     property bool snapAnim: false       // 吸附平移动画开关（Behavior enabled）
-    property bool autoCloseOnLeave: true // 鼠标移出菜单弹层后自动收起
     property bool closeOnFocusLost: true // 菜单/设置窗口失去焦点后自动收起
     property bool ballSpinEnabled: true  // 悬停悬浮球时小饼图/警示带缓慢旋转
     property real animSpeed: 1.0        // 展开/收起动画速度（0.5–1.5，越小越快）
@@ -157,7 +156,6 @@ Item {
     property int hovered: -1
     property int fired: -1
     property real fireT: 0
-    property bool pointerInMenu: true   // 指针是否在 640×640 菜单弹层内（leavePoll 每 40ms 更新）
 
     // ---- 每个扇区的独立高亮量（hover 平滑淡入淡出；上限 12 项）----
     property real h0: hovered === 0 ? 1 : 0
@@ -228,41 +226,6 @@ Item {
         easing.type: Easing.OutCubic
         onFinished: if (root.closing) root.finishClose()
     }
-    Timer {
-        id: leaveTimer
-        interval: 140
-        onTriggered: {
-            if (root.autoCloseOnLeave && !root.closing && root.fired < 0 && root.openT > 0.20 && !root.pointerInMenu)
-                root.closeMenu()
-        }
-    }
-    // 鼠标移出收起：Wayland layer-shell 下 QML hover 的 onExited 不可靠，菜单打开期间
-    // 每 40ms 用宿主 pieCursor.pos()（合成器全局逻辑坐标；菜单窗为 (0,0) 全屏层所以与拖动同源）
-    // 转成相对菜单面板左上角的局部坐标 (lx, ly)，判断是否在 0..sceneSize 面板内；
-    // 出界则启动 leaveTimer（140ms 内移回则取消），不依赖 hover 事件。
-    Timer {
-        id: leavePoll
-        interval: 40
-        repeat: true
-        running: root.menuWin !== null && root.menuWin.visible && !root.closing && root.fired < 0
-        onTriggered: {
-            if (typeof pieCursor === "undefined" || !pieCursor) return
-            var p = pieCursor.pos()
-            // 相对菜单面板的局部坐标（面板在屏幕上位于 menuX/menuY，尺寸 sceneSize）
-            var lx = p.x - root.menuX
-            var ly = p.y - root.menuY
-            var inside = lx >= 0 && lx < root.sceneSize
-                      && ly >= 0 && ly < root.sceneSize
-            if (inside) {
-                root.pointerInMenu = true
-                leaveTimer.stop()
-            } else {
-                root.pointerInMenu = false
-                if (root.autoCloseOnLeave && root.openT > 0.20 && !leaveTimer.running)
-                    leaveTimer.restart()
-            }
-        }
-    }
     NumberAnimation {
         id: sweepAnim
         target: root
@@ -301,7 +264,11 @@ Item {
         if (typeof pieCursor !== "undefined" && pieCursor && pieCursor.setSettingsMask)
             pieCursor.setSettingsMask(root.settingsX, root.settingsY, root.panelW, root.panelH)
     }
-    // 菜单窗口不设输入 mask：Wayland 下需整屏接收 pointer motion 才能在未按键时跟踪移出
+    // 菜单窗口同为全屏透明层，输入区域只留 640×640 菜单面板矩形，面板外点击穿透
+    function updateMenuMask() {
+        if (typeof pieCursor !== "undefined" && pieCursor && pieCursor.setMenuMask)
+            pieCursor.setMenuMask(root.menuX, root.menuY, root.sceneSize, root.sceneSize)
+    }
 
     // ---- 设置读写（pieSettings 是宿主注入的上下文属性；回退 qml 工具时退化为默认值）----
     function settingsApi() {
@@ -321,7 +288,6 @@ Item {
             if (typeof o.snapEdges === "boolean") snapEdges = o.snapEdges
             if (typeof o.doubleClickOpen === "boolean") doubleClickOpen = o.doubleClickOpen
             if (typeof o.rememberPos === "boolean") rememberPos = o.rememberPos
-            if (typeof o.autoCloseOnLeave === "boolean") autoCloseOnLeave = o.autoCloseOnLeave
             if (typeof o.closeOnFocusLost === "boolean") closeOnFocusLost = o.closeOnFocusLost
             if (typeof o.ballSpinEnabled === "boolean") ballSpinEnabled = o.ballSpinEnabled
             if (typeof o.menuScale === "number")
@@ -379,7 +345,6 @@ Item {
             rememberPos: rememberPos,
             menuScale: Math.round(menuScale * 100) / 100,
             animSpeed: Math.round(animSpeed * 10) / 10,
-            autoCloseOnLeave: autoCloseOnLeave,
             closeOnFocusLost: closeOnFocusLost,
             ballSpinEnabled: ballSpinEnabled,
             theme: themes[Math.max(0, Math.min(themes.length - 1, themeIdx))].id,
@@ -518,10 +483,6 @@ Item {
         animSpeed = Math.max(0.5, Math.min(1.5, Math.round(v * 10) / 10))
         saveSettings()
     }
-    function setAutoClose(v) {
-        autoCloseOnLeave = v
-        saveSettings()
-    }
     function setFocusClose(v) {
         closeOnFocusLost = v
         saveSettings()
@@ -553,7 +514,6 @@ Item {
         snapEdges = false
         doubleClickOpen = false
         rememberPos = true
-        autoCloseOnLeave = true
         closeOnFocusLost = true
         ballSpinEnabled = true
         animSpeed = 1.0
@@ -637,8 +597,7 @@ Item {
         anchorOffX = bx - menuX
         anchorOffY = by - menuY
         // 先显示菜单，再隐藏球（避免“最后一个窗口关闭”触发退出）
-        pointerInMenu = true
-        leaveTimer.stop()
+        root.updateMenuMask()
         menuWin.everActive = false
         menuWin.visible = true
         menuWin.requestActivate()
@@ -654,7 +613,6 @@ Item {
     function closeMenu() {
         if (closing) return
         closing = true
-        leaveTimer.stop()
         hovered = -1
         openAnim.easing.type = Easing.InCubic
         openAnim.duration = 170 * root.animSpeed
@@ -664,7 +622,6 @@ Item {
 
     function finishClose() {
         closing = false
-        leaveTimer.stop()
         openT = 0
         sweepT = 0
         hovered = -1
@@ -869,17 +826,14 @@ Item {
 
     // ================================================================
     // 菜单窗口：全屏透明固定层 + 内部 640×640 菜单面板（menuX/menuY），仅展开时可见
-    // 打开期间整屏接收指针事件（不设 mask）以便跟踪移出；面板外点击/移出即收起
+    // 输入区域由 setMenuMask 限定在 640×640 面板矩形，面板外点击穿透给下层窗口
     // ================================================================
     Component {
         id: menuComp
     Window {
         id: menuRoot
         // 全屏透明固定层（与悬浮球/设置窗同源）：窗口固定 (0,0) 铺满屏幕，不改 layer-shell margin。
-        // 640×640 菜单面板是窗口内的 base Item（x/y = menuX/menuY）。
-        // 注意：菜单层不设输入 mask，整屏接收指针事件——若 mask 裁到面板矩形，指针移出后
-        // wl_pointer 焦点转给下层窗口，本应用收不到 motion，QCursor::pos() 冻结在面板内，
-        // leavePoll 永远判 inside（v1.3.3 真机“不自动收起”的原因）。面板外点击由 backdrop 收起。
+        // 640×640 菜单面板是窗口内的 base Item（x/y = menuX/menuY）；输入区域由 setMenuMask 限定在面板矩形。
         width: root.scrW
         height: root.scrH
         visible: false
@@ -909,17 +863,6 @@ Item {
         LayerShell.Window.wantsToBeOnActiveScreen: true
 
         function forceBaseFocus() { base.forceActiveFocus() }
-
-        // 面板外点击（屏幕其余区域）→ 同“点击环外”收起菜单。
-        // 菜单层不设 mask 会整屏接收输入，所以必须显式接住面板外的点击。
-        MouseArea {
-            id: backdrop
-            anchors.fill: parent
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            onClicked: {
-                if (!root.closing && root.fired < 0) root.closeMenu()
-            }
-        }
 
         Item {
             id: base
@@ -1245,7 +1188,7 @@ Item {
                 }
             }
 
-            // 6. 鼠标交互（仅 640×640 弹层内；指针移出即像浮窗一样自动收起）
+            // 6. 鼠标交互（仅 640×640 弹层内）
             MouseArea {
                 id: menuMouse
                 anchors.fill: parent
@@ -1253,9 +1196,6 @@ Item {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: root.brandHover ? Qt.PointingHandCursor : Qt.ArrowCursor
 
-                // 始终跟踪指针位置，保证 containsMouse 准确
-                // 鼠标移出收起改由 leavePoll（pieCursor.pos() 轮询）负责，
-                // onExited/onEntered 在 Wayland layer-shell 下不可靠，这里只复位品牌悬停
                 onExited: root.brandHover = false
 
                 onPositionChanged: function (mouse) {
@@ -2143,7 +2083,7 @@ Item {
                 }
 
                 // =====================================================
-                // 页面 1：交互（展开方式 / 动画速度 / 贴边 / 记住位置 / 自动收起）
+                // 页面 1：交互（展开方式 / 动画速度 / 贴边 / 记住位置 / 失焦收起）
                 // =====================================================
                 Item {
                     x: setRoot.pad; y: setRoot.pageY
@@ -2334,44 +2274,7 @@ Item {
                             }
                             Rectangle { width: parent.width; height: 1; color: setRoot.cLine }
 
-                            // 5. 鼠标移出自动收起
-                            Item {
-                                width: parent.width; height: 76
-                                Column {
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 4
-                                    Row {
-                                        spacing: 8
-                                        Text { text: "鼠标移出收起"; color: setRoot.cText; font.family: "Noto Sans CJK SC"; font.pixelSize: 14; font.bold: true }
-                                        Text { text: "CLOSE ON LEAVE"; color: setRoot.cTextFaint; font.family: fMed.name; font.pixelSize: 8; font.letterSpacing: 1.4; anchors.verticalCenter: parent.verticalCenter }
-                                    }
-                                    Text { text: "指针离开菜单弹层后自动收起；关闭则只能点环外 / 右键 / Esc"; color: setRoot.cTextSoft; font.family: "Noto Sans CJK SC"; font.pixelSize: 10 }
-                                }
-                                Rectangle {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 48; height: 24
-                                    color: root.autoCloseOnLeave ? root.cYellow : "transparent"
-                                    border.width: 1
-                                    border.color: root.autoCloseOnLeave ? "#111111" : setRoot.cBorder
-                                    Rectangle {
-                                        width: 18; height: 18; y: 2
-                                        x: root.autoCloseOnLeave ? 27 : 2
-                                        color: root.autoCloseOnLeave ? "#111111" : setRoot.cText
-                                        Behavior on x { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onPressed: setBase.forceActiveFocus()
-                                        onClicked: root.setAutoClose(!root.autoCloseOnLeave)
-                                    }
-                                }
-                            }
-                            Rectangle { width: parent.width; height: 1; color: setRoot.cLine }
-
-                            // 6. 失焦自动收起
+                            // 5. 失焦自动收起
                             Item {
                                 width: parent.width; height: 76
                                 Column {

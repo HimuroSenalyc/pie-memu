@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PieMenu v1.3.4 构建脚本：moc 生成 host.moc 并编译 pie-menu-host
+# PieMenu v1.3.5 构建脚本：moc 生成 host.moc 并编译 pie-menu-host
 #   ./build.sh
 # 依赖：Qt 6 开发包（Core / Gui / Qml / Quick）、moc、支持 C++17 的 g++
 # 产物：同目录下的 pie-menu-host（与 run.sh、Main.qml 放一起）

@@ -2,13 +2,19 @@
 
 > 版本规则：`a` 整体大改（大视觉/大功能）、`b` 新功能、`c` bug 或视觉微调，见 README「版本号规则」。
 
+## v1.3.5 — 2026-12-22
+
+- **回退 v1.3.4 的整屏捕获方案，并彻底删除「鼠标移出自动收起」功能**（用户决定：不接受菜单打开时整屏模态、点击不穿透的代价）
+- `Main.qml` 移除 `autoCloseOnLeave` 属性、`pointerInMenu` 状态、`leavePoll` 与 `leaveTimer` 两个 Timer、`setAutoClose()`、`loadSettings`/`saveSettings`/`resetDefaults` 中的对应字段；设置窗「交互」页删除「鼠标移出收起 / CLOSE ON LEAVE」开关项（后续项编号前移）
+- 恢复菜单层的 `setMenuMask` 输入掩码（`updateMenuMask()` / `host.cpp` 的 `PieCursor::setMenuMask` 回到 v1.3.3 行为）：菜单面板外点击重新穿透给下层窗口，不再有全屏 `backdrop`
+- 菜单关闭方式：点击面板内环外区域、右键、`Esc`、失焦自动收起（`closeOnFocusLost` 开关保留）
+- 旧 `settings.json` 里的 `autoCloseOnLeave` 字段会被忽略，下次保存时自然丢弃
+- 验证：qmllint 0 error；重新构建；离屏冒烟无 QML 报错；Xvfb 截图检查设置窗「交互」页排版无空洞
+- 版本 1.3.5
+
 ## v1.3.4 — 2026-12-22
 
-- **修复「鼠标移出菜单不再自动收起」**：v1.3.3 给全屏菜单层设了面板矩形 mask（`setMenuMask`），但 Wayland 没有脱离 pointer 事件读取全局指针的协议——指针移出面板后 `wl_pointer` 焦点转给下层窗口，本应用收不到 motion，`QCursor::pos()` 冻结在面板内最后位置，`leavePoll` 永远判「仍在面板内」，于是永不收起
-- 菜单层**取消 mask**（不调用 `setMenuMask`）：打开期间整屏接收指针事件，motion 持续更新 `pieCursor.pos()`，走到相对面板判定里准确触发 140ms `leaveTimer` → `closeMenu()`
-- 新增 `backdrop` MouseArea（全屏，位于菜单面板 `base` 之下）：面板外点击等同「点击环外」，收起菜单；面板外区域不再穿透给下层窗口（菜单打开时为模态）
-- `host.cpp` 移除 `PieCursor::setMenuMask`；`openMenu()` 去掉 `updateMenuMask()` 调用；`updateMenuMask` 函数删除
-- 验证：qmllint 0 error；离屏测试：窗口 800×800、backdrop 铺满 800×800、菜单面板 (160,160) 640×640；指针在面板外自动收起（visible=false）、关闭开关保持展开；Xvfb 抓图渲染正常
+- **修复「鼠标移出菜单不再自动收起」**（已由 v1.3.5 回退并移除该功能）：曾取消菜单层 mask、改整屏接收指针并加 `backdrop` 接住面板外点击，代价是菜单打开期间全屏模态、不穿透
 - 版本 1.3.4
 
 ## v1.3.3 — 2026-12-22
